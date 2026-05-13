@@ -1,0 +1,133 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(projectData) {
+      return isSignedIn() && projectData.ownerId == request.auth.uid;
+    }
+
+    function isCollaborator(projectData) {
+      return isSignedIn() && (request.auth.token.email in projectData.collaboratorEmails);
+    }
+
+    function canAccessProject(projectData) {
+      return isOwner(projectData) || isCollaborator(projectData);
+    }
+
+    // --- Validation Blueprints ---
+
+    function isValidProject(data) {
+      return data.keys().hasAll(['title', 'ownerId', 'createdAt', 'updatedAt']) &&
+             data.title is string && data.title.size() <= 300 &&
+             data.ownerId is string && data.ownerId.size() <= 128 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp &&
+             // Optional fields if present
+             (!data.keys().hasAny(['paperSize']) || (data.paperSize is string && data.paperSize.size() <= 50)) &&
+             (!data.keys().hasAny(['updatedBy']) || (data.updatedBy is string && data.updatedBy.size() <= 128)) &&
+             (!data.keys().hasAny(['updatedByEmail']) || (data.updatedByEmail is string && data.updatedByEmail.size() <= 256)) &&
+             (!data.keys().hasAny(['collaborators']) || (data.collaborators is list && data.collaborators.size() <= 100)) &&
+             (!data.keys().hasAny(['collaboratorEmails']) || (data.collaboratorEmails is list && data.collaboratorEmails.size() <= 100)) &&
+             (!data.keys().hasAny(['selectedPartidas']) || (data.selectedPartidas is list && data.selectedPartidas.size() <= 5000)) &&
+             (!data.keys().hasAny(['sheetItems']) || (data.sheetItems is list && data.sheetItems.size() <= 10000)) &&
+             (!data.keys().hasAny(['customPartidas']) || (data.customPartidas is list && data.customPartidas.size() <= 1000)) &&
+             (!data.keys().hasAny(['componentesIndustrializados']) || (data.componentesIndustrializados is list && data.componentesIndustrializados.size() <= 1000)) &&
+             (!data.keys().hasAny(['isLite']) || data.isLite is bool);
+    }
+
+    function isValidCatalog(data) {
+      return data.keys().hasAll(['items']) &&
+             data.items is list && data.items.size() <= 10000;
+    }
+
+    // --- Collection Rules ---
+
+    match /projects/{projectId} {
+      allow get: if isVerified() && canAccessProject(existing());
+      
+      // Secure List Query (Pillar 8)
+      allow list: if isVerified() && (
+        existing().ownerId == request.auth.uid || 
+        (request.auth.token.email in existing().collaboratorEmails)
+      );
+
+      allow create: if isVerified() && 
+                      isValidId(projectId) && 
+                      isValidProject(incoming()) && 
+                      incoming().ownerId == request.auth.uid &&
+                      incoming().createdAt == request.time &&
+                      incoming().updatedAt == request.time;
+
+      allow update: if isVerified() && 
+                      isValidProject(incoming()) && 
+                      canAccessProject(existing()) &&
+                      incoming().ownerId == existing().ownerId && // Immutable Owner
+                      incoming().createdAt == existing().createdAt && // Immutable CreatedAt
+                      incoming().updatedAt == request.time &&
+                      (
+                        // Tiered Identity Logic: Owner can change everything (except immutable fields)
+                        isOwner(existing()) ||
+                        // Collaborators can ONLY change content, NOT collaborators themselves
+                        (isCollaborator(existing()) && !incoming().diff(existing()).affectedKeys().hasAny(['collaborators', 'collaboratorEmails', 'ownerId']))
+                      );
+
+      allow delete: if isVerified() && isOwner(existing());
+
+      // Subcollection: Catalog
+      match /catalog/all {
+        allow get: if isVerified() && canAccessProject(get(/databases/$(database)/documents/projects/$(projectId)).data);
+        
+        allow create: if isVerified() && 
+                        isValidCatalog(incoming()) && 
+                        isOwner(get(/databases/$(database)/documents/projects/$(projectId)).data);
+                        
+        allow update: if isVerified() && 
+                        isValidCatalog(incoming()) && 
+                        canAccessProject(get(/databases/$(database)/documents/projects/$(projectId)).data);
+                        
+        allow delete: if isVerified() && isOwner(get(/databases/$(database)/documents/projects/$(projectId)).data);
+      }
+
+      // Legacy subcollection support
+      match /partidas/{partidaId} {
+        allow read, write: if isVerified() && canAccessProject(get(/databases/$(database)/documents/projects/$(projectId)).data);
+      }
+
+      // Presence support
+      match /presence/{uid} {
+        allow read: if isSignedIn();
+        allow write: if isSignedIn() && request.auth.uid == uid;
+      }
+    }
+    
+    // Test connection doc
+    match /test/connection {
+      allow read: if true; // Permitted for boot-time connectivity check
+    }
+  }
+}

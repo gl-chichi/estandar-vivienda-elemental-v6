@@ -1,0 +1,95 @@
+{
+  "entities": {
+    "Project": {
+      "title": "Documento de Especificaciones Técnicas",
+      "description": "Un documento que contiene partidas y especificaciones para un proyecto de construcción.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Título del proyecto"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "ID del usuario propietario"
+        },
+        "collaborators": {
+          "type": "array",
+          "description": "Lista de colaboradores con roles y permisos específicos"
+        },
+        "collaboratorEmails": {
+          "type": "array",
+          "description": "Lista de correos electrónicos de los colaboradores para búsquedas rápidas"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Fecha de creación"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Fecha de última actualización"
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "ID del último usuario que actualizó"
+        },
+        "updatedByEmail": {
+          "type": "string",
+          "description": "Email del último usuario que actualizó"
+        },
+        "paperSize": {
+          "type": "string",
+          "description": "Tamaño del papel para el PDF"
+        },
+        "selectedPartidas": {
+          "type": "array",
+          "description": "IDs de las partidas seleccionadas"
+        },
+        "sheetItems": {
+          "type": "array",
+          "description": "Ítems específicos añadidos a las hojas"
+        },
+        "customPartidas": {
+          "type": "array",
+          "description": "Partidas personalizadas creadas por el usuario para este proyecto"
+        },
+        "componentesIndustrializados": {
+          "type": "array",
+          "description": "Lista de componentes industrializados creados por el usuario"
+        }
+      },
+      "required": [
+        "title",
+        "ownerId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Catalog": {
+      "title": "Catálogo de Partidas del Proyecto",
+      "description": "Copia del catálogo maestro optimizada para el proyecto.",
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "description": "Lista exhaustiva de partidas disponibles en este proyecto"
+        }
+      },
+      "required": [
+        "items"
+      ]
+    }
+  },
+  "firestore": {
+    "/projects/{projectId}": {
+      "schema": "Project",
+      "description": "Colección principal de proyectos"
+    },
+    "/projects/{projectId}/catalog/all": {
+      "schema": "Catalog",
+      "description": "Documento único que almacena todo el catálogo de partidas del proyecto"
+    }
+  }
+}
